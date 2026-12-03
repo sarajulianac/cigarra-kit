@@ -9,36 +9,41 @@
 # todos los tramos que le devuelvas (con curva suave y grosor según la altura).
 
 
-def bifurcar(u, v, v_destino, largo, abertura, generaciones):
-    """Una vena que nace en (u, v), sube 'largo' y llega a v_destino.
-    Si todavía le quedan generaciones, en su punta nacen DOS venas hijas.
-    Devuelve la lista de todos los tramos: el suyo y los de sus hijas."""
+def bifurcar(u, v, v_destino, largo, abertura, generaciones, T=0.1, pasos=10):
+    """Una vena que nace en (u, v) y avanza 'largo' en 'pasos' trocitos.
+    En cada trocito se endereza un poco hacia la punta (TROPISMO, fuerza T).
+    Si todavía le quedan generaciones, donde termina nacen DOS venas hijas.
+    Devuelve la lista de todos los tramos: los suyos y los de sus hijas."""
     tramos = []
 
-    # 1. El tramo de esta vena: de (u, v) hasta (u + largo, v_destino)
-    tramos.append((u,v,u+largo,v_destino))
-    
-    # 2. Si generaciones es 0, la vena termina aquí: devuelve tramos
+    # 1. La vena avanza en trocitos (cada vuelta = un tramo de color del dibujo)
+    du = largo / pasos
+    pendiente = (v_destino - v) / largo      # dirección inicial
+    uu, vv = u, v                            # la tortuga (punto morado)
+
+    for i in range(pasos):
+        pendiente = pendiente - T * pendiente    # tropismo: se endereza un poco
+        u_sig = uu + du                          # avanza du hacia la punta
+        v_sig = vv + (pendiente * du)            # y sube dv = pendiente × du
+        tramos.append((uu, vv, u_sig, v_sig))
+        uu, vv = u_sig, v_sig                    # la tortuga se mueve
+
+    # 2. Si generaciones es 0, la vena termina aquí
     if generaciones == 0:
         return tramos
 
-    # 3. Si no, nacen dos hijas desde la punta (u + largo, v_destino):
-    #    - una hacia v_destino - abertura / 2, la otra hacia v_destino + abertura / 2
-    #    - las hijas son más cortas (largo * 0.4) y se abren menos (abertura * 0.5)
-    #    - y les queda una generación menos
-    #    Cada hija ES una vena, así que se construye llamando a... bifurcar.
-    #    Suma sus tramos a tu lista.
+    # 3. Nacen dos hijas DONDE TERMINÓ LA TORTUGA (uu, vv), más cortas y menos abiertas,
+    #    y heredan la misma regla (T y pasos)
+    tramos += bifurcar(uu, vv, vv - abertura / 2,        # hija izquierda
+                       largo * 0.4, abertura * 0.5, generaciones - 1, T, pasos)
+    tramos += bifurcar(uu, vv, vv + abertura / 2,        # hija derecha
+                       largo * 0.4, abertura * 0.5, generaciones - 1, T, pasos)
 
-    tramos += bifurcar(u + largo, v_destino, v_destino - abertura / 2,   # 3. hija izquierda
-                       largo * 0.4, abertura * 0.5, generaciones - 1)
-    tramos += bifurcar(u + largo, v_destino, v_destino + abertura / 2,   #    hija derecha
-                       largo * 0.4, abertura * 0.5, generaciones - 1)
-    
     return tramos
 
 
 if __name__ == "__main__":
-    # Prueba: una vena que sube 0.4 y se divide una vez.
-    # Debería imprimir 3 tramos, más o menos:
-    # [(0.0, 0.5, 0.4, 0.5), (0.4, 0.5, 0.56, 0.4), (0.4, 0.5, 0.56, 0.6)]
-    print(bifurcar(0.0, 0.5, 0.5, 0.4, 0.2, 1))
+    # Prueba: una vena que se divide una vez. Sin tropismo y en 1 paso = la versión vieja (3 tramos)
+    print(len(bifurcar(0.0, 0.5, 0.5, 0.4, 0.2, 1, T=0.0, pasos=1)), "tramos sin tropismo")
+    # Con tropismo y 10 pasos: 3 venas × 10 trocitos
+    print(len(bifurcar(0.0, 0.5, 0.5, 0.4, 0.2, 1, T=0.1, pasos=10)), "tramos con tropismo")

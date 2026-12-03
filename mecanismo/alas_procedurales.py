@@ -61,6 +61,16 @@ VERSIONES = {
               # la regla de bifurcación la escribe Sara en mis_reglas.py
               sara=True, solo_anterior=True, ancho_fino=0.6,
               origen=(0.75, 0.0)),
+    "E": dict(nombre="E · L-system con tropismo", color=(0.30, 0.85, 0.75, 1.0),
+              # la misma regla de Sara, pero cada vena avanza en pasos y se endereza
+              # hacia la punta (tropismo), como en la foto de referencia
+              sara=True, tropismo=True, solo_anterior=True, ancho_fino=0.6,
+              origen=(1.20, 0.0)),
+    "F": dict(nombre="F · red extraída de la foto", color=(0.35, 0.80, 0.95, 1.0),
+              # la red de venas se extrae de la foto (top-hat + esqueleto, ver ala_foto/);
+              # costa, vena ambiente y uniones las generan las reglas de abajo
+              foto=True, solo_anterior=True, ancho_fino=0.6,
+              origen=(1.45, 0.0)),
 }
 
 # Versión D (boceto de Sara): rieles en V + abanico de venas que se bifurcan y quedan libres
@@ -71,6 +81,24 @@ D_ABERTURA = 0.14                     # cuánto se separan las dos hijas (en v)
 D_GENERACIONES = 1                    # cuántas veces se divide
 D_COSTA_HASTA = 0.78                  # hasta dónde llega el riel grueso de la costa
 D_FUGA_HASTA = 0.55                   # hasta dónde llega el riel grueso del borde de fuga
+
+# Versión E: L-system con tropismo (usa la misma bifurcar de mis_reglas.py)
+E_TROPISMO = 0.08                     # T: cuánto se endereza la vena en cada paso (0 = recta)
+E_PASOS = 12                          # en cuántos trocitos avanza cada vena (Resolution U)
+E_VENAS = [-0.083, 0.3, 0.7, 1.083]  # hacia qué v APUNTA cada vena al nacer (no dónde termina)
+E_LARGO = 0.45                        # cuánto avanza la vena madre (en u); las hijas, 0.4 de eso
+E_ABERTURA = 0.19                     # cuánto se separan las dos hijas (en v)
+E_AMBIENTE_MM = 5.0                   # qué tan metida está la vena ambiente desde el borde (mm)
+# Versión F: red extraída de la foto (ala_foto/ala_foto.json)
+F_AMBIENTE_MM = 2.5                   # la vena ambiente de la foto va muy pegada al borde
+F_UNIR_AMBIENTE_MM = 12.0             # una vena suelta a menos de esto de la ambiente se une a ella
+F_UNIR_BASE_HASTA = 0.40              # punta baja suelta de una vena FUERTE, en el 40 % inferior -> nodo basal
+F_FUERZA_TRONCO = 60                  # qué tan brillante (en la foto) tiene que ser una vena para ser tronco
+F_ANCHO = (0.9, 2.4)                  # mm: grosor mínimo y máximo de una vena impresa
+F_COSTA = (5.5, 2.0)                  # mm: ancho de la costa en la base y en el ápice (medido en la foto)
+F_FUSION_MM = 5.0                     # una vena que termina a menos de esto de otra se funde con ella (Y)
+F_PUENTE_MAX_MM = 30.0                # cierre estructural: una punta libre se une a la vena más cercana
+E_REPARTO = (0.08, 0.70)              # qué tramo de la vena ambiente ocupan las puntas (0 = costa, 1 = fuga)
 
 # Árbol de venas del ala anterior (versión C), en coordenadas del ala (u, v):
 #   u = a lo largo del ala (0 = base, 1 = ápice), medido por longitud de arco de cada borde
@@ -430,6 +458,68 @@ def cargar_reglas_de_sara():
     return g.get("bifurcar")
 
 
+def _cruce(p, q, a, b):
+    """Punto donde se cruzan los segmentos p-q y a-b, o None."""
+    r, s_ = q - p, b - a
+    den = r.x * s_.y - r.y * s_.x
+    if abs(den) < 1e-12:
+        return None
+    t = ((a.x - p.x) * s_.y - (a.y - p.y) * s_.x) / den
+    w = ((a.x - p.x) * r.y - (a.y - p.y) * r.x) / den
+    return p + r * t if (0 <= t <= 1 and 0 <= w <= 1) else None
+
+
+def _hasta_linea(pts, linea, extra=250.0):
+    """Recorta la vena donde toca 'linea'; si no la toca, la estira en su dirección hasta tocarla."""
+    d = (pts[-1] - pts[-2]).normalized()
+    largo = pts + [pts[-1] + d * extra]
+    for i in range(2, len(largo)):
+        for j in range(1, len(linea)):
+            x = _cruce(largo[i - 1], largo[i], linea[j - 1], linea[j])
+            if x is not None:
+                return largo[:i] + [x]
+    return pts
+
+
+def _punto_mas_cercano_en(p, poli):
+    from mathutils.geometry import intersect_point_line
+    mejor, dmin = None, 1e9
+    for a, b in zip(poli, poli[1:]):
+        _, t = intersect_point_line(p, a, b)
+        q = a.lerp(b, max(0.0, min(1.0, t)))
+        if (p - q).length < dmin:
+            mejor, dmin = q, (p - q).length
+    return mejor, dmin
+
+
+def _cerrar_puntas_libres(est, maximo, ignorar=()):
+    """Une cada punta libre al punto más cercano de otra cinta. Devuelve cuántos puentes hizo."""
+    puentes = 0
+    for i in range(len(est)):
+        if i in ignorar:
+            continue
+        pts, w0, w1 = est[i]
+        for extremo, w in ((0, w0), (-1, w1)):
+            p = pts[extremo]
+            mejor, dmin = None, 1e9
+            for j, (otra, v0, v1) in enumerate(est):
+                if j == i:
+                    continue
+                q, d = _punto_mas_cercano_en(p, otra)
+                if d < (w + max(v0, v1)) / 2 * 0.9:      # ya toca: no es libre
+                    mejor = None; dmin = 0; break
+                if d < dmin:
+                    mejor, dmin = q, d
+            if mejor is not None and dmin < maximo:
+                pts.insert(0, mejor) if extremo == 0 else pts.append(mejor)
+                puentes += 1
+    return puentes
+
+
+def _mas_cercano(p, linea):
+    return min(linea, key=lambda q: (q - p).length)
+
+
 def venacion_sara(ala, v):
     contorno, P = coordenadas_ala(ala)
     B = Vector((0, INICIO_ALA))
@@ -448,15 +538,201 @@ def venacion_sara(ala, v):
     # Las venas: la regla de Sara
     bifurcar = cargar_reglas_de_sara()
     tramos = []
+    con_tropismo = bool(v.get("tropismo"))
     if bifurcar:
-        for vd in D_VENAS:
-            tramos += bifurcar(D_NUDO_U, 0.5, vd, D_LARGO, D_ABERTURA, D_GENERACIONES) or []
-    print(f"· Regla de Sara: {len(tramos)} tramos")
+        import inspect
+        acepta = "T" in inspect.signature(bifurcar).parameters
+        if con_tropismo and not acepta:
+            print("· E: tu bifurcar todavía no recibe T ni pasos; sale igual a D")
+        venas, largo, abertura = (E_VENAS, E_LARGO, E_ABERTURA) if con_tropismo else \
+                                 (D_VENAS, D_LARGO, D_ABERTURA)
+        for vd in venas:
+            if acepta:
+                extra = dict(T=E_TROPISMO, pasos=E_PASOS) if con_tropismo else dict(T=0.0, pasos=1)
+            else:
+                extra = {}
+            tramos += bifurcar(D_NUDO_U, 0.5, vd, largo, abertura, D_GENERACIONES, **extra) or []
+    print(f"· Regla de Sara ({v['nombre']}): {len(tramos)} tramos")
+
+    if con_tropismo:
+        # Los trocitos ya traen la curva: se dibujan rectos y se encadenan en una sola vena
+        # (un trocito que empieza donde terminó el anterior se pega a la misma línea).
+        lineas = []
+        for (u0, v0, u1, v1) in tramos:
+            if lineas and abs(lineas[-1][-1][0] - u0) < 1e-9 and abs(lineas[-1][-1][1] - v0) < 1e-9:
+                lineas[-1].append((u1, v1))
+            else:
+                lineas.append([(u0, v0), (u1, v1)])
+        # --- REGLA DE CIERRE: convierte el árbol en celdas cerradas, como en la foto ---
+        # (a) Vena ambiente: el borde desplazado hacia adentro, desde donde termina el riel
+        #     de la costa, rodeando el ápice, hasta donde termina el riel del borde de fuga.
+        #     Se desprende del borde suavemente: arranca pegada al riel (1.6 mm), se mete
+        #     hasta E_AMBIENTE_MM y vuelve a pegarse al otro riel.
+        ini_c, fin_t = P(D_COSTA_HASTA, 0.0), P(D_FUGA_HASTA, 1.0)
+        b_in, off = desplazar(contorno, 1.6), desplazar(contorno, E_AMBIENTE_MM)
+        ic = min(range(len(b_in)), key=lambda i: (b_in[i] - ini_c).length)
+        it = min(range(len(b_in)), key=lambda i: (b_in[i] - fin_t).length)
+        idx = list(range(ic, it + 1)) if ic <= it else list(range(ic, len(b_in))) + list(range(0, it + 1))
+        ambiente = []
+        for k, i in enumerate(idx):
+            t = k / max(1, len(idx) - 1)
+            w = suave(min(1.0, t / 0.15, (1 - t) / 0.15))
+            ambiente.append(b_in[i].lerp(off[i], w))
+        est.append((ambiente, 1.5, 1.3))
+
+        # (b) Cada vena termina tocando la vena ambiente (se recorta o se estira)
+        #     REPARTO: las puntas se ordenan de la costa a la fuga y cada una recibe un lugar
+        #     en la vena ambiente, a distancias iguales (E_REPARTO = qué tramo del borde ocupan).
+        #     Llegan con una curva suave (Bézier) que sale en su propia dirección: no se cruzan.
+        nudo_uv = (D_NUDO_U, 0.5)
+        L_amb = longitud_arco(ambiente)
+        orden = sorted(range(len(lineas)), key=lambda i: lineas[i][-1][1])
+        a0, a1 = E_REPARTO
+        for rango, i in enumerate(orden):
+            ln = lineas[i]
+            pts = [P(a, b) for a, b in ln]
+            q = punto_en_arco(ambiente, L_amb * (a0 + (a1 - a0) * rango / max(1, len(orden) - 1)))
+            p0, d = pts[-1], (pts[-1] - pts[-2]).normalized()
+            c = p0 + d * ((q - p0).length * 0.55)
+            pts += [p0 * (1 - t) ** 2 + c * (2 * t * (1 - t)) + q * t * t
+                    for t in (k / 24 for k in range(1, 25))]
+            w = max(1.0, 2.6 - 2.4 * ln[0][0])
+            est.append((pts, w, max(0.9, w * 0.7)))
+
+        # (c) Vena transversal: une las bifurcaciones (las Y) de costa a borde de fuga
+        horquillas = sorted({(round(ln[0][0], 6), round(ln[0][1], 6)) for ln in lineas
+                             if abs(ln[0][0] - nudo_uv[0]) > 1e-6}, key=lambda q: q[1])
+        if horquillas:
+            costa = [P(D_NUDO_U + (D_COSTA_HASTA - D_NUDO_U) * k / 60, 0.0) for k in range(61)]
+            cadena = [_mas_cercano(P(*horquillas[0]), costa)]
+            for (u0, v0), (u1, v1) in zip(horquillas, horquillas[1:]):
+                cadena += [P(u0 + (u1 - u0) * k / 10, v0 + (v1 - v0) * k / 10) for k in range(10)]
+            cadena += [P(*horquillas[-1]), _mas_cercano(P(*horquillas[-1]), ambiente)]
+            est.append((cadena, 1.3, 1.3))
+        print(f"· E: {len(lineas)} venas, {len(horquillas)} horquillas, ambiente de {len(ambiente)} puntos")
+        return contorno, est, []
+
     for (u0, v0, u1, v1) in tramos:
         # cada tramo se dibuja con una curva suave (sale con la dirección de su madre)
         pts = [P(u0 + (u1 - u0) * k / 20, v0 + (v1 - v0) * suave(k / 20)) for k in range(21)]
         w = max(1.0, 2.6 - 2.4 * u0)   # más gruesas cerca de la base
         est.append((pts, w, max(0.9, w * 0.7)))
+    return contorno, est, []
+
+
+def venacion_foto(ala, v):
+    """Versión F: la red de la foto + reglas de costa, vena ambiente y uniones."""
+    import os, json
+    ruta = os.path.join(os.path.dirname(bpy.data.filepath), "ala_foto", "ala_foto.json")
+    d = json.load(open(ruta, encoding="utf-8"))
+    contorno = [Vector(q) for q in d["contorno"]]
+    n = len(contorno)
+    L = max(q.y for q in contorno)
+    ib = min(range(n), key=lambda i: contorno[i].y)          # base
+    ia = max(range(n), key=lambda i: contorno[i].y)          # ápice
+    ciclo = lambda i0, i1: [k % n for k in range(i0, i1 + (n if i1 < i0 else 0) + 1)]
+    b_in = desplazar(contorno, 1.6)
+    est = []
+
+    # 1. COSTA: el borde de ataque (de la base al ápice, antihorario), gruesa y adelgazándose
+    #    Como en la foto: una banda ancha (el "larguero" del ala) que se adelgaza hacia el ápice.
+    #    Su borde exterior va al ras del ala: el centro se mete la mitad del ancho.
+    off1 = desplazar(contorno, 1.0)
+    idx_c = ciclo(ib, ia)
+    costa = []
+    for k, i in enumerate(idx_c):
+        t = k / max(1, len(idx_c) - 1)
+        w = F_COSTA[0] + (F_COSTA[1] - F_COSTA[0]) * t
+        costa.append(contorno[i] + (off1[i] - contorno[i]) * (w / 2 + 0.3))
+    est.append((costa, F_COSTA[0], F_COSTA[1]))
+
+    # 2. VENA AMBIENTE: desde la costa (85 % del largo), rodea el ápice y baja por el borde de
+    #    fuga hasta el 20 % del largo; se desprende y vuelve al borde suavemente.
+    off = desplazar(contorno, F_AMBIENTE_MM)
+    i0 = min(ciclo(ib, ia), key=lambda i: abs(contorno[i].y - 0.85 * L))
+    i1 = min(ciclo(ia, ib), key=lambda i: abs(contorno[i].y - 0.20 * L))
+    idx = ciclo(i0, i1)
+    ambiente = []
+    for k, i in enumerate(idx):
+        t = k / max(1, len(idx) - 1)
+        w = suave(min(1.0, t / 0.06, (1 - t) / 0.15))
+        ambiente.append(b_in[i].lerp(off[i], w))
+    est.append((ambiente, 1.4, 1.2))
+
+    # 3. LA RED DE LA FOTO (sin los tramos que repiten el borde)
+    def dist_borde(q):
+        return min((q - c).length for c in contorno[::4])
+    venas = []
+    for vena in d["venas"]:
+        pts = [Vector(q) for q in vena["pts"]]
+        if len(pts) < 2:
+            continue
+        if not vena.get("manual") and \
+           sum(dist_borde(q) for q in pts[::3]) / len(pts[::3]) < F_AMBIENTE_MM + 2.0:
+            continue          # repite el borde (las marcadas a mano se respetan siempre)
+        venas.append([pts, vena["ancho_mm"], vena["fuerza"], vena.get("manual", False)])
+
+    # 4. UNIONES: una punta suelta se une a la vena ambiente si está cerca,
+    #    o al nodo basal si está en la parte baja del ala (como en la foto: salen de la base)
+    nodo = Vector(d["nodo_basal_mm"])
+    todos = [q for pts, *_ in venas for q in pts]
+    def suelta(p, propia):
+        return all((p - q).length > 1.8 for q in todos if not any(q is r for r in propia))
+    unidas_amb = unidas_base = 0
+    descartar = []
+    for vena in venas:
+        pts = vena[0]
+        al_borde = 0
+        largo_orig = longitud_arco(pts)
+        for extremo in (0, -1):
+            p = pts[extremo]
+            if vena[3] or not suelta(p, pts):
+                continue
+            q = _mas_cercano(p, ambiente)
+            if (q - p).length < F_UNIR_AMBIENTE_MM:
+                pts.insert(0, q) if extremo == 0 else pts.append(q); unidas_amb += 1; al_borde += 1
+        # (las uniones al nodo basal se resuelven abajo, con todas las venas a la vista)
+        # un pedacito corto que quedó pegado al borde por los dos lados es ruido (zona tapada por el cuerpo)
+        if al_borde == 2 and largo_orig < 15.0:
+            descartar.append(vena)
+    venas = [vn for vn in venas if not any(vn is x for x in descartar)]
+
+    # TALLOS QUE FALTAN: en el 40 % inferior, si en el punto más bajo de una vena fuerte
+    # no hay ninguna vena que siga hacia abajo, a esa unión le falta su tallo -> va al nodo basal
+    # (uno solo por unión, aunque ahí se junten varias venas)
+    ya, fundidas = [], 0
+    for vena in sorted(venas, key=lambda vn: min(q.y for q in vn[0])):
+        pts, _, fuerza, _ = vena
+        p = pts[0] if pts[0].y <= pts[-1].y else pts[-1]
+        if p.y > F_UNIR_BASE_HASTA * L or (p - nodo).length < 2:
+            continue
+        # ¿hay otra vena justo debajo? -> FUSIÓN: se une a ella en Y (como el manojo de la base)
+        cerca = [(q, (q - p).length) for otra in venas if otra is not vena
+                 for q in otra[0] if q.y < p.y - 0.5]
+        q, dq = min(cerca, key=lambda c: c[1]) if cerca else (None, 1e9)
+        if dq < 0.8:
+            continue                                   # ya está unida
+        if dq < F_FUSION_MM:
+            pts.insert(0, q.copy()) if p is pts[0] else pts.append(q.copy()); fundidas += 1
+            continue
+        # si no, y es fuerte, le falta su tallo -> nodo basal (uno solo por unión)
+        if fuerza < F_FUERZA_TRONCO or any((p - r).length < 3.0 for r in ya):
+            continue
+        pts.insert(0, nodo) if p is pts[0] else pts.append(nodo)
+        ya.append(p); unidas_base += 1
+
+    for pts, ancho, *_ in venas:
+        w = max(F_ANCHO[0], min(F_ANCHO[1], ancho * 0.75))
+        est.append((pts, w, w))
+
+    # 5. TALLO: del nodo basal a la raíz que entra al hombro
+    est.append(([Vector((0, INICIO_ALA)), nodo], 3.0, 2.6))
+
+    # 6. CIERRE ESTRUCTURAL: para imprimir, ninguna vena puede quedar suelta.
+    #    Toda punta libre (que no toca otra cinta) se une al punto más cercano de otra vena.
+    #    Así no hay islas (piezas que se caen) ni palitos en voladizo que se partan.
+    puentes = _cerrar_puntas_libres(est, F_PUENTE_MAX_MM, ignorar=[len(est) - 1])
+    print(f"· F: {len(venas)} venas ({sum(1 for x in d['venas'] if x.get('manual'))} a mano), {unidas_amb} unidas a la ambiente, {unidas_base} al nodo basal, {fundidas} fundidas, {puentes} puentes")
     return contorno, est, []
 
 
@@ -544,7 +820,8 @@ def construir():
             hijo = bpy.data.objects.new(f"{clave}_Ala_{parte}", None)
             hijo.parent = base; hijo.location = (dx * MM, 0, 0); hijo.empty_display_size = 0.005
             col.objects.link(hijo)
-            gen = venacion_sara if v.get("sara") else venacion_organica if v.get("organica") else venacion
+            gen = venacion_foto if v.get("foto") else venacion_sara if v.get("sara") else \
+                  venacion_organica if v.get("organica") else venacion
             contorno, est, adh = gen(ala, v)
 
             bm = bmesh.new()

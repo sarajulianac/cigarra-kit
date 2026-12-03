@@ -1,0 +1,55 @@
+CIGARRA · ARCHIVOS FINALES DE IMPRESIÓN 3D
+===========================================
+Material: PLA. Boquilla 0.4 mm, capa 0.2 mm. Imprimir al 100 % (NO escalar).
+Las piezas ya vienen orientadas para imprimir: no rotarlas.
+
+COLOR A · PLA SEDA BICOLOR VERDE / VERDE AGUA
+   ala_C_estructura.stl               2   una normal y una en ESPEJO
+   ala_C_posterior_estructura.stl     2   una normal y una en ESPEJO
+       → planas, sin soportes. Usar BRIM de 5 mm: las venas son de 1 mm y sin brim se despegan.
+         3 perímetros (las venas quedan macizas).
+   hombro_1_tapa.stl                  2   una normal y una en ESPEJO
+   hombro_2_medio.stl                 2   una normal y una en ESPEJO
+   hombro_3_bajo.stl                  2   una normal y una en ESPEJO
+   hombro_4_base.stl                  2   una normal y una en ESPEJO
+       → 4 perímetros, relleno 50 % (son las piezas que hacen fuerza al mover las alas).
+         Soportes solo donde el programa los marque. La cara plana va sobre la cama.
+   soporte.stl                        2   una normal y una en ESPEJO
+       → 4 perímetros, relleno 50 %. Soporte solo bajo la lengüeta de arriba.
+
+COLOR B · PLA SEDA BICOLOR VERDE (el mismo de las alas)
+   cabeza.stl                         1   como viene (base abierta sobre la cama), relleno 15 %.
+       → Soportes tipo ÁRBOL solo por DENTRO (el techo interno es casi plano y el pivote de
+         cada ojo sale de lado). Por fuera no lleva soportes.
+
+COLOR C · PLA SEDA BICOLOR AZUL/MORADO (lo más oscuro posible)
+   ojo_izquierdo.stl                  1   cara plana sobre la cama, relleno 20 %
+   ojo_derecho.stl                    1   cara plana sobre la cama, relleno 20 %
+       → Soportes solo en el borde de la esfera. NO poner soportes dentro del agujero
+         (el encaje de bayoneta tiene que quedar limpio).
+
+CUALQUIER COLOR (quedan ocultas detrás de la pieza) · RELLENO 100 %
+   pasador_soporte.stl                4   de pie como viene (cabeza sobre la cama), sin soportes
+   pasador_cabeza.stl                 2   de pie como viene (cabeza sobre la cama), sin soportes
+   chaveta.stl                        8   (6 + 2 de repuesto), plana como viene, sin soportes
+   colgador.stl                       2   como viene, sin soportes (los techos internos son puentes cortos)
+
+HOLGURAS (ya incluidas en los archivos)
+   piezas impresas que encajan entre sí: 0.25 a 0.3 mm por lado.
+   Si la impresora imprime los agujeros muy justos, lijar suave; no reimprimir.
+
+APARTE (no es impresión 3D) · versión v3 del 30 nov
+   chasis_acrilico_3mm_corte_laser.svg   acrílico transparente 3 mm, corte láser, escala 1:1.
+                                         Mesonoto B (2 piezas). Líneas rojas de 0,1 mm = cortar todo.
+                                         34 cortes: 26 ranuras de 6,6 x 1,0 mm para las pestañas de flecha
+                                         (8 bandas x 2, pronoto 4, mesonoto 6), 6 pasadores y 2 colgadores.
+   cartulinas_holo_foil_carta.pdf        3 hojas carta, imprimir al 100 % en impresora LÁSER sobre cartulina
+                                         menta y laminar con foil holográfico (el foil se pega al negro).
+                                         8 bandas + pronoto + mesonoto B (atrás y adelante).
+   Pestañas de flecha: NO se doblan. Se empujan por la ranura del acrílico hasta que la punta (más ancha
+   que la ranura) pasa los 3 mm y se abre por debajo: queda trabada sin pegante. La punta sobresale
+   4,4 mm por detrás del acrílico; el colgador deja 8 mm hasta la pared, así que no toca.
+
+TORNILLERÍA (por las 2 alas)
+   2 tornillos M3 x 20 (cabeza redonda) · 2 arandelas de presión M3 (DIN 127) · 2 tuercas M3 (DIN 934)
+   Pared: 2 tornillos con chazo, cabeza de 6 a 8,5 mm y caña de máximo 4 mm.
