@@ -112,7 +112,7 @@ Proyecto Final/
 
 Los STL, los SVG de corte láser y los PDF de impresión UV están en el release
 [**v1.0.0**](https://github.com/sarajulianac/cigarra-kit/releases/tag/v1.0.0), como
-`cigarra_produccion_final.zip`. Las instrucciones de impresión 3D y la tornillería están en
+`cigarra_produccion_v1.0.0.zip`. Las instrucciones de impresión 3D y la tornillería están en
 [`docs/LEEME_produccion.txt`](docs/LEEME_produccion.txt).
 
 ## Cómo se hizo
